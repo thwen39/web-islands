@@ -2578,6 +2578,7 @@
             rebuildAllIslands();
             saveConfig(true);
             showToast("✨ 已新增一座六角形島嶼並聚焦");
+            rebuildSailboats();
           });
 
         document
@@ -2598,6 +2599,7 @@
             syncEditorUI();
             saveConfig(true);
             showToast("🗑️ 已刪除「" + removedName + "」");
+            rebuildSailboats();
           });
 
         document
@@ -4930,6 +4932,230 @@
                 const cz = p1.z + (p2.z - p1.z) * t;
                 item.obj.position.set(cx, cfg.baseY || 0.135, cz);
                 item.obj.rotation.y = Math.atan2(p2.x - p1.x, p2.z - p1.z);
+              } else if (cfg.mode === "werewolfMoon") {
+                // 月亮升起與落下（0.12 ~ 0.28 升起，0.78 ~ 0.92 落下）
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                let y = -0.35;
+                let vis = false;
+                if (p >= 0.1 && p < 0.28) {
+                  const k = (p - 0.1) / 0.18;
+                  const ease = 1 - Math.pow(1 - k, 3);
+                  y = -0.35 + (1.85 - -0.35) * ease;
+                  vis = true;
+                } else if (p >= 0.28 && p < 0.78) {
+                  y = 1.85 + Math.sin(elapsed * 2.5) * 0.03;
+                  vis = true;
+                } else if (p >= 0.78 && p < 0.92) {
+                  const k = (p - 0.78) / 0.14;
+                  const ease = k * k;
+                  y = 1.85 + (-0.35 - 1.85) * ease;
+                  vis = true;
+                }
+                item.obj.visible = vis;
+                item.obj.position.y = y;
+                item.obj.rotation.y += 0.008;
+              } else if (cfg.mode === "werewolfActor") {
+                // 被選中的村民：在 0.30 ~ 0.38 震動變身並隱藏，0.82 後恢復人形
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                if (p < 0.28) {
+                  item.obj.visible = true;
+                  item.obj.scale.set(1, 1, 1);
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                } else if (p < 0.36) {
+                  const k = (p - 0.28) / 0.08;
+                  const s = Math.max(0.01, 1 - k);
+                  const shake = Math.sin(elapsed * 55) * 0.03;
+                  item.obj.visible = true;
+                  item.obj.scale.set(s, s, s);
+                  item.obj.position.set(
+                    cfg.homeX + shake,
+                    cfg.homeY,
+                    cfg.homeZ,
+                  );
+                } else if (p < 0.84) {
+                  item.obj.visible = false;
+                } else {
+                  const k = Math.min(1, (p - 0.84) / 0.08);
+                  item.obj.visible = true;
+                  item.obj.scale.set(k, k, k);
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                }
+              } else if (cfg.mode === "werewolfBeast") {
+                // 狼人本體：現身 -> 撲向目標村民揮爪獵殺 -> 退回 -> 變回人形
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                const hx = cfg.homeX,
+                  hy = cfg.homeY,
+                  hz = cfg.homeZ;
+                const tx = cfg.targetX,
+                  tz = cfg.targetZ;
+
+                if (p < 0.3) {
+                  item.obj.visible = false;
+                } else if (p < 0.4) {
+                  // 變身放大現身
+                  const k = (p - 0.3) / 0.1;
+                  const s = 0.05 + k * 0.95;
+                  item.obj.visible = true;
+                  item.obj.scale.set(s, s, s);
+                  item.obj.position.set(hx, hy, hz);
+                  item.obj.rotation.set(0, Math.atan2(tx - hx, tz - hz), 0);
+                } else if (p < 0.54) {
+                  // 撲向目標村民
+                  const k = (p - 0.4) / 0.14;
+                  const ease =
+                    k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+                  const cx = hx + (tx - hx) * (ease * 0.72);
+                  const cz = hz + (tz - hz) * (ease * 0.72);
+                  const hop = Math.sin(k * Math.PI) * 0.22;
+                  item.obj.visible = true;
+                  item.obj.scale.set(1, 1, 1);
+                  item.obj.position.set(cx, hy + hop, cz);
+                  item.obj.rotation.set(
+                    0.25 * Math.sin(k * Math.PI),
+                    Math.atan2(tx - hx, tz - hz),
+                    0,
+                  );
+                } else if (p < 0.66) {
+                  // 停在目標前揮爪獵殺
+                  const atk = Math.sin(((p - 0.54) / 0.12) * Math.PI * 3);
+                  item.obj.visible = true;
+                  item.obj.position.set(
+                    hx + (tx - hx) * 0.72,
+                    hy,
+                    hz + (tz - hz) * 0.72,
+                  );
+                  item.obj.rotation.set(
+                    atk * 0.35,
+                    Math.atan2(tx - hx, tz - hz),
+                    0,
+                  );
+                } else if (p < 0.78) {
+                  // 退回原位
+                  const k = (p - 0.66) / 0.12;
+                  const cx = hx + (tx - hx) * 0.72 * (1 - k);
+                  const cz = hz + (tz - hz) * 0.72 * (1 - k);
+                  item.obj.visible = true;
+                  item.obj.position.set(cx, hy, cz);
+                  item.obj.rotation.set(0, Math.atan2(hx - tx, hz - tz), 0);
+                } else if (p < 0.85) {
+                  // 縮小變回村民
+                  const k = (p - 0.78) / 0.07;
+                  const s = Math.max(0.01, 1 - k);
+                  item.obj.visible = true;
+                  item.obj.scale.set(s, s, s);
+                  item.obj.position.set(hx, hy, hz);
+                } else {
+                  item.obj.visible = false;
+                }
+              } else if (cfg.mode === "werewolfVictim") {
+                // 受害村民：0.56 受擊後往後倒地死亡，0.88 黎明重置起身
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                if (p < 0.56) {
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(0, cfg.rotY || 0, 0);
+                } else if (p < 0.64) {
+                  const k = (p - 0.56) / 0.08;
+                  const ease = 1 - Math.pow(1 - k, 2);
+                  item.obj.position.set(
+                    cfg.homeX,
+                    cfg.homeY + 0.02 * (1 - ease),
+                    cfg.homeZ,
+                  );
+                  item.obj.rotation.set(-ease * 1.55, cfg.rotY || 0, 0);
+                } else if (p < 0.86) {
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(-1.55, cfg.rotY || 0, 0);
+                } else {
+                  const k = Math.min(1, (p - 0.86) / 0.1);
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(-1.55 * (1 - k), cfg.rotY || 0, 0);
+                }
+              } else if (cfg.mode === "undercoverQuestion") {
+                // 中央「？」推理燈牌：討論期懸浮自轉，揭曉期隱藏
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                if (p < 0.5) {
+                  item.obj.visible = true;
+                  item.obj.position.y =
+                    (cfg.baseY || 0.78) + Math.sin(elapsed * 4) * 0.04;
+                  item.obj.rotation.y += p < 0.35 ? 0.025 : 0.14; // 投票前加速旋轉
+                } else {
+                  item.obj.visible = false;
+                }
+              } else if (cfg.mode === "undercoverVoter") {
+                // 普通村民：討論期上下輕跳、投票期轉身面向臥底指認
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                const baseRotY = cfg.baseRotY || 0;
+                const accuseRotY =
+                  cfg.accuseRotY !== undefined ? cfg.accuseRotY : baseRotY;
+
+                if (p < 0.35) {
+                  const hop =
+                    Math.max(0, Math.sin(elapsed * 6 + (cfg.phase || 0) * 10)) *
+                    0.05;
+                  item.obj.position.set(cfg.homeX, cfg.homeY + hop, cfg.homeZ);
+                  item.obj.rotation.set(
+                    0,
+                    baseRotY + Math.sin(elapsed * 3) * 0.18,
+                    0,
+                  );
+                } else if (p < 0.45) {
+                  const k = (p - 0.35) / 0.1;
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(
+                    0,
+                    baseRotY + (accuseRotY - baseRotY) * k,
+                    0,
+                  );
+                } else if (p < 0.8) {
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(
+                    0.12 * Math.sin(elapsed * 8),
+                    accuseRotY,
+                    0,
+                  ); // 指認點頭動作
+                } else {
+                  const k = Math.min(1, (p - 0.8) / 0.12);
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(
+                    0,
+                    accuseRotY + (baseRotY - accuseRotY) * k,
+                    0,
+                  );
+                }
+              } else if (cfg.mode === "undercoverSpy") {
+                // 臥底村民：討論期裝鎮定、揭曉期震動後退並由頭頂亮起紅色臥底標記
+                const p = (elapsed / dur + (cfg.phase || 0)) % 1;
+                const alert = item.obj.getObjectByName("spyAlert");
+                if (alert) alert.visible = p >= 0.5 && p < 0.84;
+
+                if (p < 0.5) {
+                  item.obj.position.set(cfg.homeX, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(0, cfg.baseRotY || 0, 0);
+                } else if (p < 0.6) {
+                  const k = (p - 0.5) / 0.1;
+                  const shake = Math.sin(elapsed * 50) * 0.025;
+                  item.obj.position.set(
+                    cfg.homeX + k * 0.18 + shake,
+                    cfg.homeY,
+                    cfg.homeZ,
+                  );
+                  item.obj.rotation.set(
+                    0,
+                    (cfg.baseRotY || 0) + Math.sin(elapsed * 18) * 0.15,
+                    0,
+                  );
+                } else if (p < 0.82) {
+                  item.obj.position.set(cfg.homeX + 0.18, cfg.homeY, cfg.homeZ);
+                  item.obj.rotation.set(-0.35, cfg.baseRotY || 0, 0); // 被抓包後仰投降
+                } else {
+                  const k = Math.min(1, (p - 0.82) / 0.14);
+                  item.obj.position.set(
+                    cfg.homeX + 0.18 * (1 - k),
+                    cfg.homeY,
+                    cfg.homeZ,
+                  );
+                  item.obj.rotation.set(-0.35 * (1 - k), cfg.baseRotY || 0, 0);
+                }
               }
             }
           });
